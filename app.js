@@ -16,6 +16,7 @@ const roles = {
 const siteName = 'FrontierEcon';
 const paperTitle = 'Can AI Agents Meet the Standards of Economics’ Top Five Journals';
 const measures = {rigorous:'Substantive Rigor', strict:'Top-5 Mastery', continuous:'Continuous score', bottleneck:'Weakest link'};
+const referenceMeanNote = 'The reference mean averages finalized Substantive Rigor scores from Astra, Sol, Opus 5.5, Neon, Kimi, and GLM 5.4.';
 const modelMarks = {
   'GPT-6.2 Astra':'openai', 'GPT-6.1 Sol':'openai', 'Claude Opus 5.5':'claude',
   'Gemini 4 Neon':'gemini', 'MiniMax M4':'minimax', 'Kimi K3.1 Pro':'kimi',
@@ -85,12 +86,13 @@ function pageHead(title, description, label) {
 function metadata(task) {
   return `<div class="meta"><span class="id">${task.id}</span>${badge(task.journal)}${badge(task.paradigm)}</div>`;
 }
-function status(score) {
+function scoreStatus(score) {
   if (score.status==='completed') return badge('Scored','comp');
   if (score.status==='pending') return badge('Pending review','warn');
   return badge('No submission','muted');
 }
 function fmtScore(score, metric) {
+  if (score.status==='missing') return '—';
   const v = score[metric];
   if (Array.isArray(v)) return `${v[0].toFixed(1)}–${v[1].toFixed(1)}%`;
   return percent(v);
@@ -175,7 +177,7 @@ function catalog() {
     </div>
     <p id="task-count" class="quiet" aria-live="polite">${catalogRows().count} of 30 tasks</p>
     <div class="scroll-table"><table><thead><tr><th scope="col">Task</th><th scope="col">Source paper</th><th scope="col">Journal</th><th scope="col">Paradigm</th><th scope="col" class="num">ERT nodes</th><th scope="col" class="num">6-system rigor</th></tr></thead><tbody id="catalog-rows">${catalogRows().html}</tbody></table></div>
-    <p class="note">The six-system mean of Substantive Rigor on each task is the difficulty statistic reported in the evaluation compendium.</p>
+    <p class="note">${referenceMeanNote}</p>
   </section>`;
 }
 
@@ -197,20 +199,20 @@ function leaderboard() {
       <td class="num">${m.completed}/30${m.pending?'<span class="cell-sub">1 pending</span>':''}</td>${cols}</tr>`;
   }).join('');
   const scopeSummary={
-    full:'Each of the 30 papers has equal weight. Missing submissions count as zero. The GLM 5.4 exception is noted below.',
-    submitted:'Each system’s finalized papers have equal weight. The set of papers can differ by system.',
-    micro:'Passed checkpoints are pooled across all 1,603 primary checkpoints. Each checkpoint has equal weight, so papers with more checkpoints contribute more.'
+    full:'Each of the 30 papers has equal weight. Unfinished runs receive zero credit. The 95% confidence intervals use 10,000 paper-level bootstrap resamples.',
+    submitted:'Each system’s finalized papers have equal weight. The completed set can differ by system.',
+    micro:'Passed checkpoints are pooled across all 1,603 primary checkpoints, with equal weight per checkpoint.'
   };
-  return `${pageHead('Leaderboard',`Eight model–harness systems evaluated by the same ${modelLabel({name:'Qwen4 Max'})} judge. Results are frozen on December 6, 2026.`,'Benchmark results')}
+  return `${pageHead('Leaderboard',`The held-out verifier ${modelLabel({name:'Qwen4 Max'})} grades saved submissions from all eight model–harness systems.`,'Benchmark results')}
   <section class="shell details">
     <div class="toolbar" id="leader-controls">
-      ${select('leaderboard.scope','Aggregation scope',[['full','All 30 · equal-paper average'],['submitted','Finalized papers · equal-paper average'],['micro','All checkpoints · pooled']],scope)}
+      ${select('leaderboard.scope','Aggregation scope',[['full','End-to-end · paper macro'],['submitted','Submitted-only · paper macro'],['micro','Primary checkpoints · micro']],scope)}
       ${select('leaderboard.metric','Rank by',available.map(key=>[key,`Rank by ${measures[key]}`]),metric)}
       <button class="button secondary" data-action="export">Download score CSV</button>
     </div>
     <p class="quiet">${scopeSummary[scope]}</p>
-    <div class="scroll-table"><table><thead><tr><th scope="col">Rank</th><th scope="col">Model / harness</th><th scope="col" class="num">Scored</th>${available.map(k=>`<th scope="col" class="num">${measures[k]}</th>`).join('')}</tr></thead><tbody>${values}</tbody></table></div>
-    <p class="note">GLM 5.4’s paper averages use 29 finalized papers because ERT-024 remains pending. The pooled view uses the full 1,603-checkpoint denominator for every system. The evaluation compendium reports confidence intervals for the full-paper view.</p>
+    <div class="scroll-table"><table><thead><tr><th scope="col">Rank</th><th scope="col">Model / harness</th><th scope="col" class="num">Finalized</th>${available.map(k=>`<th scope="col" class="num">${measures[k]}</th>`).join('')}</tr></thead><tbody>${values}</tbody></table></div>
+    ${scope==='full' ? `<p class="note">GLM 5.4’s displayed macro scores and confidence intervals use its 29 finalized runs. Across all 30 papers, its Substantive Rigor is 12.53% using the verified lower bound on <a class="subtle-link" href="#task/024/results">ERT-024</a> and 11.74% assigning that run zero credit.</p>` : ''}
     <div class="panel panel-pad" style="margin-top:22px"><h3>${measures[metric]}</h3>${scoreBars(ordered.map(m=>[m,m[scope][metric],m.color]))}</div>
     <div class="actions" style="margin-top:20px"><a class="button secondary" href="#analysis">Explore the task × model matrix</a><a class="subtle-link" href="#methodology">How scoring works</a></div>
   </section>`;
@@ -274,9 +276,9 @@ function promptMarkup(markdown) {
   if(block==='pre')out.push('</code></pre>');else close();
   return out.join('');
 }
-function taskPrompt(t,data) {
+function taskPrompt(data) {
   return `<article class="reading"><h2>Task prompt</h2><p class="section-lede">The instructions distributed to agents, with the anonymized ERT supplied in their task environment.</p>
-  <div class="source-row">${ext(data.source.prompt,'Prompt source')}<button class="button secondary small" data-action="prompt-download">Download prompt</button></div>
+  <div class="source-row"><button class="button secondary small" data-action="prompt-download">Download prompt</button></div>
   <div class="panel panel-pad prompt">${promptMarkup(data.prompt)}</div></article>
   <section style="margin-top:34px"><h2>Agent-visible ERT</h2><p class="section-lede">Nodes retain anonymized IDs and types. The edges preserve the provided research structure.</p>
   ${treeControls('blank', false)}<div id="blank-graph">${treeSvg(data.graph.nodes,data.graph.edges,state.blank.zoom,false)}</div>${nodeLegend()}</section>`;
@@ -330,10 +332,10 @@ function treeSvg(nodes,edges,zoom,interactive) {
   return `<div class="tree-frame" tabindex="0" aria-label="Scrollable research tree"><svg width="${width*zoom}" height="${height*zoom}" viewBox="0 0 ${width} ${height}" role="group" aria-label="Research tree with ${nodes.length} nodes">${links}${marks}</svg></div>`;
 }
 
-function oraclePanel(t,data) {
+function oraclePanel(data) {
   if(!state.oracle.selected)state.oracle.selected=data.oracle.nodes[0].id;
   return `<h2>Expert oracle</h2><p class="section-lede">Explore the reference ERT, source locators, and scoring criteria. Node labels and criteria retain the language of the project materials.</p>
-  <div class="source-row">${ext(data.source.rubric,'Verifier rubric source')}<button class="button secondary small" data-action="oracle-download">Download reference JSON</button></div>
+  <div class="source-row"><button class="button secondary small" data-action="oracle-download">Download reference JSON</button></div>
   <div id="oracle-tree-controls">${treeControls('oracle',state.oracle.showGraph)}</div><div id="oracle-graph">${state.oracle.showGraph?treeSvg(data.oracle.nodes,data.oracle.edges,state.oracle.zoom,true):''}</div>
   <div class="toolbar"><input type="search" class="input main-search" data-input="oracle.q" aria-label="Search reference nodes" placeholder="Search node IDs, titles, and criteria" value="${esc(state.oracle.q)}">
   ${select('oracle.type','Filter nodes by type',[['','All node types'],...Object.entries(roles)],state.oracle.type)}</div>
@@ -376,10 +378,10 @@ function taskResults(t) {
     const order={completed:0,pending:1,missing:2};
     return order[a.s.status]-order[b.s.status]||Number(b.s.rigorous)-Number(a.s.rigorous);
   });
-  return `<h2>Model results</h2><p class="section-lede">This task contains ${t.checkpoints} primary checkpoints. The six-system reference mean for ${measures.rigorous} is ${percent(t.average)}.</p>
+  return `<h2>Model results</h2><p class="section-lede">Paper-level pass rates use rubric-assigned weights for this paper’s ${t.checkpoints} primary checkpoints. The reference mean for ${measures.rigorous} is ${percent(t.average)}.</p>
   <div class="scroll-table"><table><thead><tr><th scope="col">Model / harness</th><th scope="col">Status</th><th scope="col" class="num">${measures.rigorous}</th><th scope="col" class="num">${measures.strict}</th><th scope="col" class="num">Continuous score</th></tr></thead><tbody>
-  ${records.map(({m,s})=>`<tr><th scope="row">${modelLabel(m,{harness:true})}</th><td>${status(s)}</td>${['rigorous','strict','continuous'].map(k=>`<td class="num">${fmtScore(s,k)}</td>`).join('')}</tr>`).join('')}
-  </tbody></table></div><p class="note">A scored zero and a missing submission are marked with different statuses. A pending review displays reported bounds when available.</p>`;
+  ${records.map(({m,s})=>`<tr><th scope="row">${modelLabel(m,{harness:true})}</th><td>${scoreStatus(s)}</td>${['rigorous','strict','continuous'].map(k=>`<td class="num">${fmtScore(s,k)}</td>`).join('')}</tr>`).join('')}
+  </tbody></table></div><p class="note">Runs without a final submission contribute zero to the end-to-end average. Pending reviews show verified bounds where available. ${referenceMeanNote}</p>`;
 }
 
 function heat(value, extra='') {
@@ -417,14 +419,14 @@ function stageChart() {
     }).join('');
     return `<text class="chart-label" x="12" y="${y(i,0)+4}">${stage.label} · ${stage.count}</text>${tracks}`;
   }).join('');
-  return `<h2>Scores by research stage</h2><p class="section-lede">Scores pool checkpoints within each research stage across finalized submissions. Open marks show ${measures.strict}, and filled marks show ${measures.rigorous}.</p>
+  return `<h2>Scores by research stage</h2><p class="section-lede">Rates pool finalized checkpoints within each stage. The checkpoint count in each label is the corpus total. Open marks show ${measures.strict}, and filled marks show ${measures.rigorous}.</p>
   <div class="toolbar">${select('analysis.model','First model',benchmark.models.map((m,i)=>[i,m.name]),model)}${select('analysis.compare','Comparison model',benchmark.models.map((m,i)=>[i,m.name]),compare)}</div>
   <div class="panel panel-pad plot"><div class="model-legend">${[first,second].map(m=>`<span class="model-series">${dot(m.color)}${modelLabel(m)}</span>`).join('')}</div><svg viewBox="0 0 604 394" role="img" aria-label="Comparison of Substantive Rigor and Top-5 Mastery by research stage">${guides}${rows}</svg></div>
-  <details style="margin-top:12px"><summary>View exact values</summary><div class="scroll-table"><table><thead><tr><th scope="col">Stage</th><th scope="col">Checkpoints</th><th scope="col">${modelLabel(first,{compact:true})} · ${measures.rigorous} / ${measures.strict}</th><th scope="col">${modelLabel(second,{compact:true})} · ${measures.rigorous} / ${measures.strict}</th></tr></thead>
+  <details style="margin-top:12px"><summary>View exact values</summary><div class="scroll-table"><table><thead><tr><th scope="col">Stage</th><th scope="col">Corpus checkpoints</th><th scope="col">${modelLabel(first,{compact:true})} · ${measures.rigorous} / ${measures.strict}</th><th scope="col">${modelLabel(second,{compact:true})} · ${measures.rigorous} / ${measures.strict}</th></tr></thead>
   <tbody>${benchmark.stages.map(s=>`<tr><th scope="row">${s.label}</th><td>${s.count}</td><td>${s.scores[Number(model)].map(v=>percent(v)).join(' / ')}</td><td>${s.scores[Number(compare)].map(v=>percent(v)).join(' / ')}</td></tr>`).join('')}</tbody></table></div></details>`;
 }
 function pairwise() {
-  return `<h2>Head-to-head results</h2><p class="section-lede">Each cell reports wins, ties, and losses for the row model against the column model on their jointly scored tasks. The comparison uses ${measures.rigorous}.</p>
+  return `<h2>Head-to-head results</h2><p class="section-lede">Each cell compares the row and column systems on jointly finalized tasks using ${measures.rigorous}. It shows the row system’s win rate and counts of wins, ties, and losses.</p>
   <div class="scroll-table"><table class="matrix-table"><thead><tr><th scope="col">Model</th>${benchmark.models.map(m=>`<th scope="col" title="${esc(m.name)}">${modelLabel(m,{compact:true})}</th>`).join('')}</tr></thead><tbody>
   ${benchmark.paired.map((row,i)=>`<tr><th scope="row">${modelLabel(benchmark.models[i])}</th>${row.map(cell=>cell?`<td>${heat(cell[3])}<span class="cell-sub">${cell.slice(0,3).join(' / ')}</span></td>`:'<td>—</td>').join('')}</tr>`).join('')}
   </tbody></table></div>`;
@@ -448,8 +450,8 @@ function corpus() {
   <div class="scroll-table"><table><thead><tr><th scope="col">Parent / child</th>${Object.values(roles).map(role=>`<th scope="col" class="num">${role}</th>`).join('')}</tr></thead><tbody>${transition}</tbody></table></div>`;
 }
 function gallery() {
-  return `<h2>Research figures</h2><p class="section-lede">Figures 6–10 from the supplied figure archive. Pilot results in the rubric figure use the pilot scoring snapshot.</p>
-  <div class="figure-gallery">${figures.map(([title,desc],i)=>`<figure class="panel"><a href="figures/${i+6}.pdf" target="_blank" rel="noopener" aria-label="Open figure ${i+6} PDF"><img src="figures/${i+6}.webp" loading="lazy" alt="${esc(title)}"></a><figcaption><span class="label">Figure ${i+6}</span><h3>${title}</h3><p>${desc}</p><a class="subtle-link" href="figures/${i+6}.pdf" target="_blank" rel="noopener">Open figure PDF</a></figcaption></figure>`).join('')}</div>`;
+  return `<h2>Research figure archive</h2><p class="section-lede">Supplementary corpus diagrams and a rubric figure from the pilot evaluation.</p>
+  <div class="figure-gallery">${figures.map(([title,desc],i)=>`<figure class="panel"><a href="figures/${i+6}.pdf" target="_blank" rel="noopener" aria-label="Open ${esc(title)} as PDF"><img src="figures/${i+6}.webp" loading="lazy" alt="${esc(title)}"></a><figcaption><h3>${title}</h3><p>${desc}</p><a class="subtle-link" href="figures/${i+6}.pdf" target="_blank" rel="noopener">Open figure PDF</a></figcaption></figure>`).join('')}</div>`;
 }
 const analysisViews={matrix:['Task matrix',resultsMatrix],stages:['Research stages',stageChart],pairwise:['Head to head',pairwise],corpus:['Corpus',corpus],figures:['Figures',gallery]};
 function analysis() {
@@ -462,18 +464,21 @@ function methodology() {
   return `${pageHead('Evaluation protocol','FrontierEcon evaluates end-to-end empirical economics research from a research brief, data, and an anonymized Epistemic Research Tree (ERT).','Benchmark methods')}
   <section class="shell protocol">
   <h2>What the agent receives and submits</h2>
-  <p>Each one-shot task supplies a research brief, a data package, and an anonymized ERT with typed nodes and structural edges. Agents work in a terminal environment and submit a filled tree in <code>/app/submission/answer.json</code>, with code and results supporting the empirical claims.</p>
-  <h2>Reference checkpoints</h2><p>Economics and AI specialists construct reference ERTs and score evidence against anchored 0–4 criteria. The corpus contains 1,603 primary checkpoints and 68 additional audit nodes. Supplemental audits cover limitations such as missing archives. Critical gates cap the affected checkpoint when evidence reveals a fatal econometric error.</p>
+  <p>Each task supplies a neutral research brief, read-only documented data, and an unfilled ERT with anonymized node IDs, types, and links. Manuscripts, appendices, author scripts, and result-bearing intermediate tables stay with the evaluator. Agents submit the completed tree in <code>/app/submission/answer.json</code>, along with analysis scripts, result files, and reproduction instructions.</p>
+  <p>Runs use network-isolated Linux containers. Wall-clock budgets are 2 hours for 13 tasks, 4 hours for 11 tasks, and 6 hours for 6 tasks, based on data size and computational demands.</p>
+  <h2>Reference checkpoints</h2>
+  <p>The canonical trees contain 1,671 nodes. The primary evaluation covers 1,603 scored checkpoints, 4,741 rubric criteria, and 232 critical error gates. The other 68 nodes track supplemental audits of boundaries such as unavailable records.</p>
+  <p>The held-out ${modelLabel({name:'Qwen4 Max'})} verifier grades saved submissions after execution. It checks linked evidence and expands retrieval when the initial evidence is insufficient. A confirmed critical error caps the affected criteria. That checkpoint fails the pass metrics, while unaffected criteria retain their credit in the continuous rubric score.</p>
   <div class="scroll-table"><table><thead><tr><th scope="col">Metric</th><th scope="col">Scoring rule</th></tr></thead><tbody>
   <tr><th scope="row">${measures.strict}</th><td>Every primary criterion at the checkpoint reaches level 4 and no critical gate triggers.</td></tr>
   <tr><th scope="row">${measures.rigorous}</th><td>Every primary criterion reaches level 3 or above and no critical gate triggers.</td></tr>
   <tr><th scope="row">Basic execution</th><td>Every primary criterion reaches level 2 or above and no critical gate triggers.</td></tr>
   <tr><th scope="row">Weakest link</th><td>The minimum primary criterion level, divided by 4, subject to any gate cap.</td></tr>
-  <tr><th scope="row">Continuous score</th><td>95% weighted research rubric and 5% artifact checks.</td></tr>
+  <tr><th scope="row">Continuous score</th><td>95% rubric-weighted criterion credit and 5% deterministic artifact checks.</td></tr>
   </tbody></table></div>
   <h2>Aggregation</h2>
-  <ul><li>The full-corpus paper average gives each paper equal weight and counts missing submissions as zero.</li><li>The finalized-paper average gives equal weight to each finalized paper for a system.</li><li>The pooled checkpoint rate divides the total number of passed checkpoints by 1,603, so each checkpoint has equal weight.</li></ul>
-  <p>Final results use the December 6, 2026 evaluation freeze with ${modelLabel({name:'Qwen4 Max'})} at temperature 0 and thinking disabled.</p>
+  <p>Within each paper, pass rates use rubric-assigned weights for the primary checkpoints.</p>
+  <ul><li>End-to-end macro averages papers equally and assigns zero credit to unfinished runs. The leaderboard notes the convention for GLM 5.4’s provisional run.</li><li>Submitted-only macro averages each system’s finalized papers equally.</li><li>Checkpoint micro pooling gives each of the 1,603 primary checkpoints equal weight.</li></ul>
   <div class="actions"><a href="#leaderboard" class="button">View leaderboard</a><a href="#tasks" class="button secondary">Browse tasks</a></div>
   </section>`;
 }
@@ -502,7 +507,7 @@ async function loadTaskView(view) {
     const data=await getTask(view.task);
     if(taskView!==view)return;
     view.data=data;
-    document.querySelector('#task-content').innerHTML=view.tab==='prompt'?taskPrompt(view.task,data):oraclePanel(view.task,data);
+    document.querySelector('#task-content').innerHTML=view.tab==='prompt'?taskPrompt(data):oraclePanel(data);
   }catch{
     if(taskView!==view)return;
     document.querySelector('#task-content').innerHTML='<p>Could not load task materials.</p><button class="button secondary" data-action="retry-task">Retry</button>';
@@ -666,7 +671,7 @@ function bindInteractions() {
 }
 async function start() {
   try {
-    benchmark=await getData('data/benchmark.json');
+    benchmark=await getData('data/benchmark.json?v=20261208');
     bindInteractions();
     renderRoute();
   } catch(error) {
